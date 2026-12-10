@@ -38,7 +38,12 @@ const Admin = () => {
     const [importMode, setImportMode] = useState('subject'); // 'full' or 'subject'
     const [selectedSubject, setSelectedSubject] = useState('');
     const [importTerm, setImportTerm] = useState('1st Term');
-    const [importSession, setImportSession] = useState('2025/2026');
+    const [importSession, setImportSession] = useState('2026/2027');
+    const [sessionBackups, setSessionBackups] = useState([]);
+    const [promoteFromSession, setPromoteFromSession] = useState('2025/2026');
+    const [promoteToSession, setPromoteToSession] = useState('2026/2027');
+    const [promotionStatus, setPromotionStatus] = useState('');
+    const [isPromoting, setIsPromoting] = useState(false);
 
     // Assignments States
     const [assignments, setAssignments] = useState([]);
@@ -142,6 +147,7 @@ const Admin = () => {
     const fetchExams = () => fetchArray('/api/cbt', setExams, 'exams');
     const fetchPins = () => fetchArray('/api/admission-pins', setPins, 'admission PINs');
     const fetchContacts = () => fetchArray('/api/contacts', setContacts, 'messages');
+    const fetchSessionBackups = () => fetchArray('/api/session-backups', setSessionBackups, 'session backups');
 
     const handleContactDelete = async (id) => {
         if (!window.confirm('Are you sure you want to delete this message?')) return;
@@ -164,6 +170,7 @@ const Admin = () => {
         fetchPins();
         fetchSubmissions();
         fetchVideoLessons();
+        fetchSessionBackups();
     }, []);
 
     const tabs = [
@@ -2001,6 +2008,7 @@ const Admin = () => {
                                     <option value="2024/2025">2024/2025</option>
                                     <option value="2025/2026">2025/2026</option>
                                     <option value="2026/2027">2026/2027</option>
+                                    <option value="2027/2028">2027/2028</option>
                                 </select>
                             </div>
                         </div>
@@ -2046,7 +2054,7 @@ const Admin = () => {
                         </div>
 
                         {/* Sub-tabs Navigation */}
-                        <div style={{ display: 'flex', gap: '10px', marginBottom: '20px' }}>
+                        <div style={{ display: 'flex', gap: '10px', marginBottom: '20px', flexWrap: 'wrap' }}>
                             <button
                                 onClick={() => setStudentSubTab('list')}
                                 className={`btn ${studentSubTab === 'list' ? 'btn-primary' : 'btn-secondary'}`}
@@ -2079,7 +2087,196 @@ const Admin = () => {
                             >
                                 📊 Import Results
                             </button>
+                            <button
+                                onClick={() => setStudentSubTab('promote')}
+                                className={`btn ${studentSubTab === 'promote' ? 'btn-primary' : 'btn-secondary'}`}
+                                style={{ padding: '8px 16px', borderRadius: '4px' }}
+                            >
+                                🎓 Promotion & Backup
+                            </button>
                         </div>
+
+                        {/* Session Promotion & Backup Section */}
+                        {studentSubTab === 'promote' && (() => {
+                            const ss1Count = students.filter(s => /^(SSS|SS)\s*1/i.test(s.class || '')).length;
+                            const ss2Count = students.filter(s => /^(SSS|SS)\s*2/i.test(s.class || '')).length;
+                            const ss3Count = students.filter(s => /^(SSS|SS)\s*3/i.test(s.class || '')).length;
+
+                            const handleBackupOnly = async () => {
+                                setIsPromoting(true);
+                                setPromotionStatus('Creating session snapshot backup...');
+                                try {
+                                    const res = await fetch(`${API_BASE_URL}/api/students/backup-session`, {
+                                        method: 'POST',
+                                        headers: { 'Content-Type': 'application/json' },
+                                        body: JSON.stringify({ fromSession: promoteFromSession, nextSession: promoteToSession })
+                                    });
+                                    const data = await res.json();
+                                    if (data.success) {
+                                        setPromotionStatus(`✅ ${data.message}`);
+                                        fetchSessionBackups();
+                                    } else {
+                                        setPromotionStatus(`❌ ${data.message || 'Backup failed'}`);
+                                    }
+                                } catch (err) {
+                                    setPromotionStatus('❌ Error creating backup.');
+                                } finally {
+                                    setIsPromoting(false);
+                                }
+                            };
+
+                            const handlePromoteSession = async () => {
+                                const msg = `This will:\n1. Back up all ${students.length} students and ${promoteFromSession} results.\n2. Archive & remove ${ss3Count} graduating SS3 students from the active list.\n3. Promote ${ss1Count} SS1 -> SS2 and ${ss2Count} SS2 -> SS3.\n4. Set active session to ${promoteToSession} (First Term).\n\nContinue?`;
+                                if (!window.confirm(msg)) return;
+
+                                setIsPromoting(true);
+                                setPromotionStatus('Backing up data and promoting classes...');
+                                try {
+                                    const res = await fetch(`${API_BASE_URL}/api/students/promote-session`, {
+                                        method: 'POST',
+                                        headers: { 'Content-Type': 'application/json' },
+                                        body: JSON.stringify({
+                                            fromSession: promoteFromSession,
+                                            toSession: promoteToSession,
+                                            removeGraduating: true,
+                                            clearLegacyResults: true,
+                                            updateConfig: true
+                                        })
+                                    });
+                                    const data = await res.json();
+                                    if (data.success) {
+                                        setPromotionStatus(`✅ ${data.message}`);
+                                        fetchStudents();
+                                        fetchSessionBackups();
+                                        refreshConfig();
+                                    } else {
+                                        setPromotionStatus(`❌ ${data.message || 'Promotion failed'}`);
+                                    }
+                                } catch (err) {
+                                    setPromotionStatus('❌ Error running session promotion.');
+                                } finally {
+                                    setIsPromoting(false);
+                                }
+                            };
+
+                            return (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', marginBottom: '30px' }}>
+                                    <div style={{ ...styles.card, backgroundColor: '#fff8e1' }}>
+                                        <h3>🎓 End-of-Session Promotion & Archive</h3>
+                                        <p style={{ color: '#555', marginBottom: '15px' }}>
+                                            Automatically backs up all graduating SS3 students and previous session results before promoting SS1 to SS2 and SS2 to SS3.
+                                        </p>
+
+                                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px', marginBottom: '20px' }}>
+                                            <div style={{ background: 'white', padding: '12px', borderRadius: '6px', border: '1px solid #eee' }}>
+                                                <div style={{ fontSize: '0.85rem', color: '#666' }}>SS1 &rarr; SS2</div>
+                                                <div style={{ fontSize: '1.4rem', fontWeight: 'bold', color: 'var(--primary-color)' }}>{ss1Count} students</div>
+                                            </div>
+                                            <div style={{ background: 'white', padding: '12px', borderRadius: '6px', border: '1px solid #eee' }}>
+                                                <div style={{ fontSize: '0.85rem', color: '#666' }}>SS2 &rarr; SS3</div>
+                                                <div style={{ fontSize: '1.4rem', fontWeight: 'bold', color: 'var(--primary-color)' }}>{ss2Count} students</div>
+                                            </div>
+                                            <div style={{ background: 'white', padding: '12px', borderRadius: '6px', border: '1px solid #eee' }}>
+                                                <div style={{ fontSize: '0.85rem', color: '#666' }}>SS3 Graduating (Archive)</div>
+                                                <div style={{ fontSize: '1.4rem', fontWeight: 'bold', color: '#c62828' }}>{ss3Count} students</div>
+                                            </div>
+                                        </div>
+
+                                        <div style={{ display: 'flex', gap: '15px', flexWrap: 'wrap', marginBottom: '20px' }}>
+                                            <div>
+                                                <label style={styles.label}>Closing Session</label>
+                                                <select value={promoteFromSession} onChange={(e) => setPromoteFromSession(e.target.value)} style={{ ...styles.input, width: '160px' }}>
+                                                    <option value="2024/2025">2024/2025</option>
+                                                    <option value="2025/2026">2025/2026</option>
+                                                    <option value="2026/2027">2026/2027</option>
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <label style={styles.label}>New Session</label>
+                                                <select value={promoteToSession} onChange={(e) => setPromoteToSession(e.target.value)} style={{ ...styles.input, width: '160px' }}>
+                                                    <option value="2025/2026">2025/2026</option>
+                                                    <option value="2026/2027">2026/2027</option>
+                                                    <option value="2027/2028">2027/2028</option>
+                                                </select>
+                                            </div>
+                                        </div>
+
+                                        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+                                            <button
+                                                type="button"
+                                                disabled={isPromoting}
+                                                onClick={handleBackupOnly}
+                                                className="btn btn-secondary"
+                                            >
+                                                💾 Create Snapshot Backup Only
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={isPromoting}
+                                                onClick={handlePromoteSession}
+                                                className="btn btn-primary"
+                                            >
+                                                {isPromoting ? 'Processing...' : '🎓 Backup & Promote to Next Session'}
+                                            </button>
+                                        </div>
+                                        {promotionStatus && (
+                                            <p style={{ marginTop: '15px', fontWeight: 'bold', color: promotionStatus.includes('✅') ? 'green' : '#c62828' }}>
+                                                {promotionStatus}
+                                            </p>
+                                        )}
+                                    </div>
+
+                                    <div style={styles.card}>
+                                        <h3>🗄️ Saved Session Backups & Graduating Archives</h3>
+                                        {sessionBackups.length === 0 ? (
+                                            <p style={{ color: '#666' }}>No backups saved yet.</p>
+                                        ) : (
+                                            <div style={{ overflowX: 'auto' }}>
+                                                <table style={styles.table}>
+                                                    <thead>
+                                                        <tr>
+                                                            <th style={styles.th}>Session</th>
+                                                            <th style={styles.th}>Date</th>
+                                                            <th style={styles.th}>Total Backed Up</th>
+                                                            <th style={styles.th}>Graduated (SS3)</th>
+                                                            <th style={styles.th}>Promoted</th>
+                                                            <th style={styles.th}>Download</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        {sessionBackups.map((b) => (
+                                                            <tr key={b._id}>
+                                                                <td style={styles.td}><strong>{b.session}</strong> &rarr; {b.nextSession}</td>
+                                                                <td style={styles.td}>{new Date(b.createdAt).toLocaleString()}</td>
+                                                                <td style={styles.td}>{b.summary?.totalStudentsBackedUp || 0}</td>
+                                                                <td style={styles.td}>{b.summary?.graduatingCount || 0}</td>
+                                                                <td style={styles.td}>{b.summary?.promotedCount || 0}</td>
+                                                                <td style={styles.td}>
+                                                                    <a
+                                                                        href={`${API_BASE_URL}/api/session-backups/${b._id}/export`}
+                                                                        className="btn btn-primary"
+                                                                        style={{ padding: '4px 10px', fontSize: '0.85rem', marginRight: '8px', textDecoration: 'none', display: 'inline-block' }}
+                                                                    >
+                                                                        📥 Excel
+                                                                    </a>
+                                                                    <a
+                                                                        href={`${API_BASE_URL}/api/session-backups/${b._id}?download=1`}
+                                                                        className="btn btn-secondary"
+                                                                        style={{ padding: '4px 10px', fontSize: '0.85rem', textDecoration: 'none', display: 'inline-block' }}
+                                                                    >
+                                                                        📄 JSON
+                                                                    </a>
+                                                                </td>
+                                                            </tr>
+                                                        ))}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            );
+                        })()}
 
                         {/* Bulk Import Students Section */}
                         {studentSubTab === 'import' && (

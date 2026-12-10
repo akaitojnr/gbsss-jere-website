@@ -11,6 +11,7 @@ frontend/node_modules/
 
 # Build outputs
 frontend/dist/
+backend/backups/
 # backend/uploads/ - UN-IGNORED to ensure images are pushed to Vercel
 
 # Logs

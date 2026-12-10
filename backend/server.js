@@ -25,6 +25,7 @@ const Gallery = require('./models/Gallery');
 const Contact = require('./models/Contact');
 const Config = require('./models/Config');
 const AdmissionPin = require('./models/AdmissionPin');
+const SessionBackup = require('./models/SessionBackup');
 const videoLessonRoutes = require('./routes/videoLessons');
 
 const app = express();
@@ -558,6 +559,363 @@ app.put('/api/students/:regNumber/toggle-block', async (req, res) => {
     } catch (err) {
         console.error('Toggle block error:', err);
         res.status(500).json({ success: false, message: 'Server error during toggle' });
+    }
+});
+
+// Helper: Determine next class or graduation status
+const classifyPromotionTarget = (className) => {
+    const trimmed = (className || '').trim();
+    const match = trimmed.match(/^(SSS|SS)(\s*)([123])(.*)$/i);
+    if (!match) return { action: 'keep', fromLevel: null, nextClass: trimmed };
+
+    const [, prefix, space, level, suffix] = match;
+    if (level === '1') {
+        return { action: 'promote', fromLevel: 1, nextClass: `${prefix.toUpperCase()}${space}2${suffix}` };
+    }
+    if (level === '2') {
+        return { action: 'promote', fromLevel: 2, nextClass: `${prefix.toUpperCase()}${space}3${suffix}` };
+    }
+    return { action: 'graduate', fromLevel: 3, nextClass: null };
+};
+
+// Helper: Build full session snapshot (and migrate legacy results into 1st Term termlyResults)
+const buildSessionBackupData = (students, fromSession) => {
+    const graduatingStudents = [];
+    const sessionResults = [];
+    let ss1ToSs2Count = 0;
+    let ss2ToSs3Count = 0;
+    let legacyMigratedCount = 0;
+
+    const prepared = students.map((student) => {
+        const target = classifyPromotionTarget(student.class);
+        const existingTermly = Array.isArray(student.termlyResults)
+            ? student.termlyResults.map(tr => ({
+                term: tr.term,
+                session: tr.session,
+                position: tr.position || 'N/A',
+                results: (tr.results || []).map(r => ({ subject: r.subject, score: r.score, grade: r.grade }))
+            }))
+            : [];
+
+        const legacyResults = Array.isArray(student.results)
+            ? student.results.map(r => ({ subject: r.subject, score: r.score, grade: r.grade }))
+            : [];
+
+        let migratedLegacy = false;
+        const hasFirstTermForSession = existingTermly.some(
+            tr => tr.session === fromSession && tr.term === '1st Term'
+        );
+        if (legacyResults.length > 0 && !hasFirstTermForSession) {
+            existingTermly.push({
+                term: '1st Term',
+                session: fromSession,
+                position: student.position || 'N/A',
+                results: legacyResults
+            });
+            migratedLegacy = true;
+            legacyMigratedCount++;
+        }
+
+        const fromSessionTermly = existingTermly.filter(tr => tr.session === fromSession);
+
+        sessionResults.push({
+            regNumber: student.regNumber,
+            name: student.name,
+            class: student.class,
+            position: student.position || 'N/A',
+            legacyResults,
+            termlyResults: fromSessionTermly
+        });
+
+        if (target.action === 'graduate') {
+            graduatingStudents.push({
+                regNumber: student.regNumber,
+                name: student.name,
+                class: student.class,
+                position: student.position || 'N/A',
+                legacyResults,
+                termlyResults: existingTermly
+            });
+        } else if (target.fromLevel === 1) {
+            ss1ToSs2Count++;
+        } else if (target.fromLevel === 2) {
+            ss2ToSs3Count++;
+        }
+
+        return { student, target, existingTermly, migratedLegacy };
+    });
+
+    return {
+        prepared,
+        graduatingStudents,
+        sessionResults,
+        summary: {
+            totalStudentsBackedUp: students.length,
+            graduatingCount: graduatingStudents.length,
+            promotedCount: ss1ToSs2Count + ss2ToSs3Count,
+            ss1ToSs2Count,
+            ss2ToSs3Count,
+            legacyMigratedCount
+        }
+    };
+};
+
+// List Session Backups (metadata only)
+app.get('/api/session-backups', async (req, res) => {
+    try {
+        const backups = await SessionBackup.find({}, 'session nextSession note summary createdAt')
+            .sort({ createdAt: -1 })
+            .lean();
+        res.json(backups);
+    } catch (err) {
+        console.error('Error fetching session backups:', err);
+        res.status(500).json({ success: false, message: 'Error fetching session backups' });
+    }
+});
+
+// Download Full JSON Backup
+app.get('/api/session-backups/:id', async (req, res) => {
+    try {
+        const backup = await SessionBackup.findById(req.params.id).lean();
+        if (!backup) return res.status(404).json({ success: false, message: 'Backup not found' });
+        if (req.query.download === '1') {
+            const safeSession = (backup.session || 'session').replace(/[^a-z0-9_-]/gi, '_');
+            res.setHeader('Content-Disposition', `attachment; filename="Backup_${safeSession}.json"`);
+        }
+        res.json(backup);
+    } catch (err) {
+        console.error('Error downloading JSON backup:', err);
+        res.status(500).json({ success: false, message: 'Error fetching backup' });
+    }
+});
+
+// Export Session Backup as Excel (.xlsx)
+app.get('/api/session-backups/:id/export', async (req, res) => {
+    try {
+        const backup = await SessionBackup.findById(req.params.id).lean();
+        if (!backup) return res.status(404).send('Backup not found');
+
+        const wb = XLSX.utils.book_new();
+
+        const summaryRows = [{
+            'Archived Session': backup.session,
+            'New Session': backup.nextSession,
+            'Total Students Backed Up': backup.summary?.totalStudentsBackedUp || 0,
+            'Graduating (SS3)': backup.summary?.graduatingCount || 0,
+            'Promoted Total': backup.summary?.promotedCount || 0,
+            'SS1 -> SS2': backup.summary?.ss1ToSs2Count || 0,
+            'SS2 -> SS3': backup.summary?.ss2ToSs3Count || 0,
+            'Legacy Results Migrated': backup.summary?.legacyMigratedCount || 0,
+            'Created At': new Date(backup.createdAt).toLocaleString(),
+            'Note': backup.note || ''
+        }];
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), 'Summary');
+
+        const gradRows = [];
+        for (const s of (backup.graduatingStudents || [])) {
+            const terms = s.termlyResults || [];
+            if (terms.length === 0 && (s.legacyResults || []).length === 0) {
+                gradRows.push({
+                    'Reg Number': s.regNumber,
+                    'Name': s.name,
+                    'Class': s.class,
+                    'Session': backup.session,
+                    'Term': 'N/A',
+                    'Position': s.position || 'N/A',
+                    'Subject': '',
+                    'Score': '',
+                    'Grade': ''
+                });
+                continue;
+            }
+            for (const tr of terms) {
+                for (const r of (tr.results || [])) {
+                    gradRows.push({
+                        'Reg Number': s.regNumber,
+                        'Name': s.name,
+                        'Class': s.class,
+                        'Session': tr.session,
+                        'Term': tr.term,
+                        'Position': tr.position || 'N/A',
+                        'Subject': r.subject,
+                        'Score': r.score,
+                        'Grade': r.grade
+                    });
+                }
+            }
+        }
+        XLSX.utils.book_append_sheet(
+            wb,
+            XLSX.utils.json_to_sheet(gradRows.length ? gradRows : [{ Info: 'No graduating students' }]),
+            'Graduating SS3'
+        );
+
+        const allResultRows = [];
+        for (const s of (backup.sessionResults || [])) {
+            for (const tr of (s.termlyResults || [])) {
+                for (const r of (tr.results || [])) {
+                    allResultRows.push({
+                        'Reg Number': s.regNumber,
+                        'Name': s.name,
+                        'Class': s.class,
+                        'Session': tr.session,
+                        'Term': tr.term,
+                        'Position': tr.position || 'N/A',
+                        'Subject': r.subject,
+                        'Score': r.score,
+                        'Grade': r.grade
+                    });
+                }
+            }
+        }
+        XLSX.utils.book_append_sheet(
+            wb,
+            XLSX.utils.json_to_sheet(allResultRows.length ? allResultRows : [{ Info: 'No session results' }]),
+            'All Session Results'
+        );
+
+        const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+        const safeSession = (backup.session || 'session').replace(/[^a-z0-9_-]/gi, '_');
+        res.setHeader('Content-Disposition', `attachment; filename="GBSSS_Backup_${safeSession}.xlsx"`);
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.send(buffer);
+    } catch (err) {
+        console.error('Error exporting backup:', err);
+        res.status(500).send('Export failed');
+    }
+});
+
+// Snapshot Backup Without Promoting
+app.post('/api/students/backup-session', async (req, res) => {
+    const fromSession = req.body?.fromSession || '2025/2026';
+    const nextSession = req.body?.nextSession || fromSession;
+    const note = req.body?.note || 'Manual snapshot backup';
+    try {
+        const students = await Student.find({}, '-password').lean();
+        const { graduatingStudents, sessionResults, summary } = buildSessionBackupData(students, fromSession);
+        const backup = await SessionBackup.create({
+            session: fromSession,
+            nextSession,
+            note,
+            summary,
+            graduatingStudents,
+            sessionResults
+        });
+        res.json({
+            success: true,
+            message: `Backed up ${students.length} students (${graduatingStudents.length} SS3) for ${fromSession}.`,
+            backupId: backup._id,
+            summary
+        });
+    } catch (err) {
+        console.error('Backup session error:', err);
+        res.status(500).json({ success: false, message: 'Backup failed: ' + err.message });
+    }
+});
+
+// Backup Session & Promote Students to Next Class
+app.post('/api/students/promote-session', async (req, res) => {
+    const {
+        fromSession = '2025/2026',
+        toSession = '2026/2027',
+        removeGraduating = true,
+        clearLegacyResults = true,
+        updateConfig = true,
+        force = false
+    } = req.body || {};
+
+    if (!fromSession || !toSession || fromSession === toSession) {
+        return res.status(400).json({
+            success: false,
+            message: 'fromSession and toSession must be provided and different.'
+        });
+    }
+
+    try {
+        const configDoc = await Config.findOne();
+        if (!force && configDoc?.academics?.currentSession === toSession) {
+            return res.status(409).json({
+                success: false,
+                message: `School session is already set to ${toSession}. Promotion was skipped to prevent double-promoting classes.`
+            });
+        }
+
+        const students = await Student.find({}).lean();
+        if (students.length === 0) {
+            return res.status(400).json({ success: false, message: 'No students found in database.' });
+        }
+
+        const { prepared, graduatingStudents, sessionResults, summary } = buildSessionBackupData(students, fromSession);
+
+        // 1. Save full archive backup BEFORE mutating or removing students
+        const backup = await SessionBackup.create({
+            session: fromSession,
+            nextSession: toSession,
+            note: `Session transition ${fromSession} -> ${toSession}`,
+            summary,
+            graduatingStudents,
+            sessionResults
+        });
+
+        // 2. Promote SS1 -> SS2 and SS2 -> SS3 (and migrate legacy results into 1st Term history)
+        const bulkOps = [];
+        const graduatingIds = [];
+
+        for (const item of prepared) {
+            if (item.target.action === 'graduate') {
+                graduatingIds.push(item.student._id);
+                continue;
+            }
+
+            const updateFields = {
+                termlyResults: item.existingTermly
+            };
+            if (item.target.action === 'promote') {
+                updateFields.class = item.target.nextClass;
+            }
+            if (clearLegacyResults) {
+                updateFields.results = [];
+                updateFields.position = 'N/A';
+            }
+
+            bulkOps.push({
+                updateOne: {
+                    filter: { _id: item.student._id },
+                    update: { $set: updateFields }
+                }
+            });
+        }
+
+        if (bulkOps.length > 0) {
+            await Student.bulkWrite(bulkOps);
+        }
+
+        // 3. Remove graduating SS3 students from active Student collection (after backup succeeded)
+        let removedGraduatingCount = 0;
+        if (removeGraduating && graduatingIds.length > 0) {
+            const delRes = await Student.deleteMany({ _id: { $in: graduatingIds } });
+            removedGraduatingCount = delRes.deletedCount || 0;
+        }
+
+        // 4. Update active school session in Config
+        if (updateConfig && configDoc) {
+            configDoc.academics = {
+                ...(configDoc.academics || {}),
+                currentSession: toSession,
+                currentTerm: 'First Term'
+            };
+            await configDoc.save();
+        }
+
+        res.json({
+            success: true,
+            message: `Session promoted (${fromSession} -> ${toSession}): ${summary.ss1ToSs2Count} SS1->SS2, ${summary.ss2ToSs3Count} SS2->SS3, ${removedGraduatingCount} SS3 graduated & archived.`,
+            backupId: backup._id,
+            summary: { ...summary, removedGraduatingCount }
+        });
+    } catch (err) {
+        console.error('Promote session error:', err);
+        res.status(500).json({ success: false, message: 'Promotion failed: ' + err.message });
     }
 });
 

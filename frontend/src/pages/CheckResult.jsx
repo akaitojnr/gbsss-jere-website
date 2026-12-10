@@ -7,7 +7,7 @@ const CheckResult = () => {
     const [regNumber, setRegNumber] = useState('');
     const [password, setPassword] = useState('');
     const [selectedTerm, setSelectedTerm] = useState('1st Term');
-    const [selectedSession, setSelectedSession] = useState('2025/2026');
+    const [selectedSession, setSelectedSession] = useState('2026/2027');
     const [student, setStudent] = useState(null);
     const [activeResult, setActiveResult] = useState(null);
     const [error, setError] = useState('');
@@ -33,8 +33,8 @@ const CheckResult = () => {
                 const termData = data.student.termlyResults?.find(tr => tr.term === selectedTerm && tr.session === selectedSession);
                 if (termData) {
                     setActiveResult(termData);
-                } else if (selectedTerm === '1st Term' && data.student.results && data.student.results.length > 0) {
-                    // Fallback to legacy if no term data found but legacy results exist
+                } else if (selectedTerm === '1st Term' && selectedSession === '2025/2026' && data.student.results && data.student.results.length > 0) {
+                    // Fallback to legacy only for 2025/2026 1st Term
                     setActiveResult({ results: data.student.results, position: data.student.position });
                 } else {
                     setError(`No results found for ${selectedTerm} (${selectedSession})`);
@@ -206,6 +206,7 @@ const CheckResult = () => {
                                 <option value="2024/2025">2024/2025</option>
                                 <option value="2025/2026">2025/2026</option>
                                 <option value="2026/2027">2026/2027</option>
+                                <option value="2027/2028">2027/2028</option>
                             </select>
                         </div>
                     </div>

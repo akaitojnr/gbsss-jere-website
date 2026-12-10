@@ -24,7 +24,7 @@ const StudentPortal = () => {
     const [currentQuestionIdx, setCurrentQuestionIdx] = useState(0);
     const [assignmentAnswers, setAssignmentAnswers] = useState({});
     const [selectedTerm, setSelectedTerm] = useState('1st Term');
-    const [selectedSession, setSelectedSession] = useState('2025/2026');
+    const [selectedSession, setSelectedSession] = useState('2026/2027');
     const [activeResult, setActiveResult] = useState(null);
     const { config } = useConfig();
 
@@ -72,7 +72,7 @@ const StudentPortal = () => {
                 const termData = data.student.termlyResults?.find(tr => tr.term === selectedTerm && tr.session === selectedSession);
                 if (termData) {
                     setActiveResult(termData);
-                } else if (selectedTerm === '1st Term') {
+                } else if (selectedTerm === '1st Term' && selectedSession === '2025/2026') {
                     setActiveResult({ results: data.student.results || [], position: data.student.position || 'N/A' });
                 } else {
                     setActiveResult({ results: [], position: 'N/A' });
@@ -98,7 +98,7 @@ const StudentPortal = () => {
             const termData = student.termlyResults?.find(tr => tr.term === selectedTerm && tr.session === selectedSession);
             if (termData) {
                 setActiveResult(termData);
-            } else if (selectedTerm === '1st Term') {
+            } else if (selectedTerm === '1st Term' && selectedSession === '2025/2026') {
                 setActiveResult({ results: student.results || [], position: student.position || 'N/A' });
             } else {
                 setActiveResult({ results: [], position: 'N/A' });
@@ -318,6 +318,7 @@ const StudentPortal = () => {
                                             <option value="2024/2025">2024/2025</option>
                                             <option value="2025/2026">2025/2026</option>
                                             <option value="2026/2027">2026/2027</option>
+                                            <option value="2027/2028">2027/2028</option>
                                         </select>
                                     </div>
                                 </div>
