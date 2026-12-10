@@ -72,20 +72,28 @@ const Admin = () => {
     const [videoLessons, setVideoLessons] = useState([]);
     const [videoLessonForm, setVideoLessonForm] = useState({ title: '', description: '', youtubeUrl: '', category: 'General' });
     const [videoLessonStatus, setVideoLessonStatus] = useState('');
+    const [apiError, setApiError] = useState('');
 
-    const fetchSubmissions = () => {
-        fetch(`${API_BASE_URL}/api/submissions`)
-            .then(res => res.json())
-            .then(data => setSubmissions(data))
-            .catch(err => console.error("Error fetching submissions:", err));
+    const fetchArray = async (endpoint, setter, label) => {
+        try {
+            const res = await fetch(`${API_BASE_URL}${endpoint}`);
+            const data = await res.json();
+            if (!res.ok || !Array.isArray(data)) {
+                console.error(`Error fetching ${label}:`, data);
+                setApiError(prev => prev || `Database/API error while loading ${label}: ${data?.message || `HTTP ${res.status}`}`);
+                setter([]);
+                return;
+            }
+            setter(data);
+        } catch (err) {
+            console.error(`Error fetching ${label}:`, err);
+            setApiError(prev => prev || `Unable to connect to server (${label}).`);
+            setter([]);
+        }
     };
 
-    const fetchVideoLessons = () => {
-        fetch(`${API_BASE_URL}/api/video-lessons`)
-            .then(res => res.json())
-            .then(data => setVideoLessons(data))
-            .catch(err => console.error("Error fetching video lessons:", err));
-    };
+    const fetchSubmissions = () => fetchArray('/api/submissions', setSubmissions, 'submissions');
+    const fetchVideoLessons = () => fetchArray('/api/video-lessons', setVideoLessons, 'video lessons');
 
     const handleSubmissionDelete = async (id) => {
         if (!window.confirm('Are you sure you want to delete this submission?')) return;
@@ -127,57 +135,13 @@ const Admin = () => {
         }
     }, [config]);
 
-    const fetchGallery = () => {
-        fetch(`${API_BASE_URL}/api/gallery`)
-            .then(res => res.json())
-            .then(data => setGallery(data))
-            .catch(err => console.error("Error fetching gallery:", err));
-    };
-
-    const fetchNews = () => {
-        fetch(`${API_BASE_URL}/api/news`)
-            .then(res => res.json())
-            .then(data => setNews(data))
-            .catch(err => console.error("Error fetching news:", err));
-    };
-
-    const fetchStudents = () => {
-        fetch(`${API_BASE_URL}/api/students`)
-            .then(res => res.json())
-            .then(data => setStudents(data))
-            .catch(err => console.error("Error fetching students:", err));
-    };
-
-    const fetchAssignments = () => {
-        fetch(`${API_BASE_URL}/api/assignments`)
-            .then(res => res.json())
-            .then(data => setAssignments(data))
-            .catch(err => console.error("Error fetching assignments:", err));
-    };
-
-    const fetchExams = () => {
-        fetch(`${API_BASE_URL}/api/cbt`)
-            .then(res => res.json())
-            .then(data => setExams(data))
-            .catch(err => console.error("Error fetching exams:", err));
-    };
-
-    const fetchPins = () => {
-        fetch(`${API_BASE_URL}/api/admission-pins`)
-            .then(res => res.json())
-            .then(data => setPins(data))
-            .catch(err => console.error("Error fetching pins:", err));
-    };
-
-    const fetchContacts = async () => {
-        try {
-            const res = await fetch(`${API_BASE_URL}/api/contacts`);
-            const data = await res.json();
-            setContacts(Array.isArray(data) ? data : []);
-        } catch (err) {
-            console.error('Error fetching contacts:', err);
-        }
-    };
+    const fetchGallery = () => fetchArray('/api/gallery', setGallery, 'gallery');
+    const fetchNews = () => fetchArray('/api/news', setNews, 'news');
+    const fetchStudents = () => fetchArray('/api/students', setStudents, 'students');
+    const fetchAssignments = () => fetchArray('/api/assignments', setAssignments, 'assignments');
+    const fetchExams = () => fetchArray('/api/cbt', setExams, 'exams');
+    const fetchPins = () => fetchArray('/api/admission-pins', setPins, 'admission PINs');
+    const fetchContacts = () => fetchArray('/api/contacts', setContacts, 'messages');
 
     const handleContactDelete = async (id) => {
         if (!window.confirm('Are you sure you want to delete this message?')) return;
@@ -190,13 +154,13 @@ const Admin = () => {
     };
 
     useEffect(() => {
+        setApiError('');
         fetchGallery();
         fetchNews();
         fetchStudents();
         fetchAssignments();
         fetchExams();
         fetchContacts();
-        fetchPins();
         fetchPins();
         fetchSubmissions();
         fetchVideoLessons();
@@ -219,7 +183,7 @@ const Admin = () => {
         return (
             <div className="container" style={{ padding: '100px 20px', maxWidth: '400px', margin: '0 auto', textAlign: 'center' }}>
                 <div style={styles.card}>
-                    <img src={config?.images?.logo} alt="Logo" style={{ width: '80px', marginBottom: '20px' }} />
+                    <img src={getImageUrl(config?.images?.logo)} alt="Logo" style={{ width: '80px', marginBottom: '20px' }} />
                     <h2 style={{ marginBottom: '20px' }}>Admin Login</h2>
                     <form onSubmit={handleLogin}>
                         <div style={styles.formGroup}>
@@ -756,6 +720,29 @@ const Admin = () => {
                     Logout
                 </button>
             </div>
+
+            {apiError && (
+                <div style={{
+                    backgroundColor: '#fdecea',
+                    border: '1px solid #f5c2c7',
+                    color: '#842029',
+                    padding: '12px 16px',
+                    borderRadius: '6px',
+                    marginBottom: '20px',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center'
+                }}>
+                    <span><strong>Warning:</strong> {apiError}</span>
+                    <button
+                        type="button"
+                        onClick={() => setApiError('')}
+                        style={{ background: 'none', border: 'none', color: '#842029', fontWeight: 'bold', cursor: 'pointer', fontSize: '1.1rem' }}
+                    >
+                        &times;
+                    </button>
+                </div>
+            )}
 
             {/* Tab Navigation */}
             <div style={styles.tabs}>

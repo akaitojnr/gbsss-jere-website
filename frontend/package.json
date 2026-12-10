@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
-    "vercel-build": "vite build",
+    "build": "vite build && node -e \"const fs=require('fs'),path=require('path');const src=path.resolve('../backend/uploads'),dst=path.resolve('dist/uploads');if(fs.existsSync(src))fs.cpSync(src,dst,{recursive:true});\"",
+    "vercel-build": "vite build && node -e \"const fs=require('fs'),path=require('path');const src=path.resolve('../backend/uploads'),dst=path.resolve('dist/uploads');if(fs.existsSync(src))fs.cpSync(src,dst,{recursive:true});\"",
     "lint": "eslint .",
     "preview": "vite preview"
   },

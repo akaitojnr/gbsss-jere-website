@@ -1,7 +1,7 @@
 export const schoolConfig = {
     name: "Government Boys Science Secondary School Jere",
     images: {
-        logo: "/images/logo.png.jpg",
+        logo: "/images/logo.png",
         hero: "/images/hero.jpg",
         principal: "/images/principal.png",
     },

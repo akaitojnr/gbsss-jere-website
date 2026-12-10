@@ -9,7 +9,7 @@ const News = () => {
         fetch(`${API_BASE_URL}/api/news`)
             .then(res => res.json())
             .then(data => {
-                setNews(data);
+                setNews(Array.isArray(data) ? data : []);
                 setLoading(false);
             })
             .catch(err => {

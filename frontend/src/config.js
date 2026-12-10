@@ -3,6 +3,12 @@ export const API_BASE_URL = baseUrl.endsWith('/api') ? baseUrl.slice(0, -4) : ba
 
 export const getImageUrl = (url) => {
     if (!url) return '';
-    if (url.startsWith('http') || url.startsWith('blob:') || url.startsWith('data:')) return url;
-    return `${API_BASE_URL}${url.startsWith('/') ? '' : '/'}${url}`;
+    let cleanUrl = url === '/images/logo.png.jpg' ? '/images/logo.png' : url;
+    if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//i.test(cleanUrl)) {
+        cleanUrl = cleanUrl.replace(/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i, '');
+    }
+    if (cleanUrl.startsWith('http') || cleanUrl.startsWith('blob:') || cleanUrl.startsWith('data:') || cleanUrl.startsWith('/images/')) {
+        return cleanUrl;
+    }
+    return `${API_BASE_URL}${cleanUrl.startsWith('/') ? '' : '/'}${cleanUrl}`;
 };

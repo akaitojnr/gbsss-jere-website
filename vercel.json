@@ -20,16 +20,19 @@
         },
         {
             "src": "/uploads/(.*)",
-            "dest": "/backend/uploads/$1"
+            "dest": "/frontend/uploads/$1"
+        },
+        {
+            "src": "/images/(.*)",
+            "dest": "/frontend/images/$1"
         },
         {
             "src": "/assets/(.*)",
             "dest": "/frontend/assets/$1"
         },
         {
-            "src": "/(.*)",
-            "dest": "/frontend/$1",
-            "continue": true
+            "src": "/(.*\\.(?:png|jpg|jpeg|gif|svg|ico|webp|css|js|json|txt|woff2?))",
+            "dest": "/frontend/$1"
         },
         {
             "src": "/(.*)",

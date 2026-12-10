@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useConfig } from '../context/ConfigContext';
-import { API_BASE_URL as API_URL } from '../config';
+import { API_BASE_URL as API_URL, getImageUrl } from '../config';
 
 const Admissions = () => {
     const { config, loading } = useConfig();
@@ -172,7 +172,7 @@ const Admissions = () => {
                         <div style={styles.formBorder}>
                             {/* Header */}
                             <div style={styles.formHeader}>
-                                {schoolConfig.images.logo && <img src={schoolConfig.images.logo} alt="Logo" style={styles.formLogo} />}
+                                {schoolConfig.images.logo && <img src={getImageUrl(schoolConfig.images.logo)} alt="Logo" style={styles.formLogo} />}
                                 <div style={{ textAlign: 'center', flex: 1 }}>
                                     <h1 style={styles.schoolName}>{schoolConfig.fullName}</h1>
                                     <p style={styles.motto}>{schoolConfig.motto}</p>

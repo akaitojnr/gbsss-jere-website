@@ -1,4 +1,5 @@
 import { useConfig } from '../context/ConfigContext';
+import { getImageUrl } from '../config';
 
 const About = () => {
     const { config, loading } = useConfig();
@@ -30,7 +31,7 @@ const About = () => {
                 <div style={styles.teamGrid} className="grid-responsive">
                     <div style={styles.teamMember}>
                         <img
-                            src={schoolConfig.images.principal}
+                            src={getImageUrl(schoolConfig.images.principal)}
                             alt={schoolConfig.principal.name}
                             style={{ ...styles.avatar, width: '100px', height: '100px', borderRadius: '50%', objectFit: 'cover', backgroundColor: 'transparent' }}
                         />

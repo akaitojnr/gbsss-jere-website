@@ -30,21 +30,34 @@ const videoLessonRoutes = require('./routes/videoLessons');
 const app = express();
 const PORT = process.env.PORT || 3000;
 const MONGO_URI = process.env.MONGO_URI || 'mongodb://localhost:27017/school_db';
+const ADMIN_USER = process.env.ADMIN_USER || 'admin';
+const ADMIN_PASS = process.env.ADMIN_PASS || 'gbsss@jere/admin';
 
-// Connect to MongoDB (with connection pooling for serverless)
+let connectionPromise = null;
+let lastDbError = null;
+
+// Connect to MongoDB (with connection pooling and deduplication for serverless)
 const connectDB = async () => {
-    if (mongoose.connection.readyState >= 1) {
-        return;
+    if (mongoose.connection.readyState === 1) {
+        return true;
     }
-    try {
-        await mongoose.connect(MONGO_URI, {
+    if (!connectionPromise) {
+        connectionPromise = mongoose.connect(MONGO_URI, {
             serverSelectionTimeoutMS: 5000,
             socketTimeoutMS: 45000,
+        }).then(() => {
+            lastDbError = null;
+            console.log('Connected to MongoDB');
+            return true;
+        }).catch((err) => {
+            lastDbError = err.message;
+            console.error('MongoDB connection error:', err);
+            return false;
+        }).finally(() => {
+            connectionPromise = null;
         });
-        console.log('Connected to MongoDB');
-    } catch (err) {
-        console.error('MongoDB connection error:', err);
     }
+    return connectionPromise;
 };
 
 // Initialize connection
@@ -54,6 +67,21 @@ app.use(cors());
 app.use(bodyParser.json());
 // Serve uploads - important for Vercel to route correctly if filesystem is used transiently or for static assets in repo
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+
+const DB_EXEMPT_PATHS = new Set(['/ping', '/db-status', '/cloudinary-test', '/upload', '/admin/login']);
+app.use('/api', async (req, res, next) => {
+    if (DB_EXEMPT_PATHS.has(req.path)) {
+        return next();
+    }
+    const connected = await connectDB();
+    if (!connected && mongoose.connection.readyState !== 1) {
+        return res.status(503).json({
+            success: false,
+            message: `Database unavailable${lastDbError ? `: ${lastDbError}` : ''}`
+        });
+    }
+    next();
+});
 
 // Health check endpoint
 app.get('/api/ping', async (req, res) => {

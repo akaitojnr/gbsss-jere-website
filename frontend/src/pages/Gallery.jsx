@@ -9,7 +9,7 @@ const Gallery = () => {
         fetch(`${API_BASE_URL}/api/gallery`)
             .then(res => res.json())
             .then(data => {
-                setImages(data);
+                setImages(Array.isArray(data) ? data : []);
                 setLoading(false);
             })
             .catch(err => {

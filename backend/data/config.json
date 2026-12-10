@@ -110,7 +110,7 @@
     ]
   },
   "images": {
-    "logo": "/images/logo.png.jpg",
+    "logo": "/images/logo.png",
     "hero": "http://localhost:3000/uploads/1770135435346.jpg",
     "principal": "http://localhost:3000/uploads/1770321203073.png",
     "heroSlider": [

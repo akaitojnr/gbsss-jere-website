@@ -33,7 +33,27 @@ const initialConfig = {
     ],
     academics: { sss: { science: ["Physics", "Chemistry", "Biology", "Further Maths"] }, calendar: [] },
     management: { vicePrincipals: [] },
-    admissions: { formPrice: "₦2,000", requirements: { sss1: [] }, procedure: [] }
+    admissions: { formPrice: "₦2,000", requirements: { sss1: [] }, procedure: [] },
+    socials: { facebook: "", twitter: "", instagram: "" }
+};
+
+// Deep merge backend data with initialConfig to ensure all fields exist
+const mergeConfig = (target, source) => {
+    const output = { ...target };
+    if (source && typeof source === 'object') {
+        Object.keys(source).forEach(key => {
+            if (source[key] && typeof source[key] === 'object' && !Array.isArray(source[key])) {
+                if (!(key in target) || !target[key] || typeof target[key] !== 'object') {
+                    Object.assign(output, { [key]: source[key] });
+                } else {
+                    output[key] = mergeConfig(target[key], source[key]);
+                }
+            } else if (source[key] !== undefined && source[key] !== null && source[key] !== '') {
+                Object.assign(output, { [key]: source[key] });
+            }
+        });
+    }
+    return output;
 };
 
 export const ConfigProvider = ({ children }) => {
@@ -46,26 +66,6 @@ export const ConfigProvider = ({ children }) => {
             const res = await fetch(`${API_BASE_URL}/api/config`);
             if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
             const data = await res.json();
-
-            // Deep merge backend data with initialConfig to ensure all fields exist
-            const mergeConfig = (target, source) => {
-                const output = { ...target };
-                if (source && typeof source === 'object') {
-                    Object.keys(source).forEach(key => {
-                        if (source[key] && typeof source[key] === 'object' && !Array.isArray(source[key])) {
-                            if (!(key in target)) {
-                                Object.assign(output, { [key]: source[key] });
-                            } else {
-                                output[key] = mergeConfig(target[key], source[key]);
-                            }
-                        } else if (source[key] !== undefined && source[key] !== null && source[key] !== '') {
-                            Object.assign(output, { [key]: source[key] });
-                        }
-                    });
-                }
-                return output;
-            };
-
             setConfig(mergeConfig(initialConfig, data));
         } catch (err) {
             console.error("Failed to fetch configuration from backend:", err);
@@ -85,7 +85,7 @@ export const ConfigProvider = ({ children }) => {
             });
             const data = await res.json();
             if (data.success) {
-                setConfig(data.config);
+                setConfig(mergeConfig(initialConfig, data.config));
                 return true;
             }
         } catch (err) {

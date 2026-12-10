@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { QRCodeSVG } from 'qrcode.react';
 import { useConfig } from '../context/ConfigContext';
-import { API_BASE_URL } from '../config';
+import { API_BASE_URL, getImageUrl } from '../config';
 
 const StudentPortal = () => {
     const [regNumber, setRegNumber] = useState('');
@@ -115,10 +115,17 @@ const StudentPortal = () => {
                 fetch(`${API_BASE_URL}/api/video-lessons`)
             ]);
 
-            setAssignments(await aRes.json());
-            setExams(await eRes.json());
-            setSubmissions(await sRes.json());
-            setVideoLessons(await vRes.json());
+            const [aData, eData, sData, vData] = await Promise.all([
+                aRes.json(),
+                eRes.json(),
+                sRes.json(),
+                vRes.json()
+            ]);
+
+            setAssignments(Array.isArray(aData) ? aData : []);
+            setExams(Array.isArray(eData) ? eData : []);
+            setSubmissions(Array.isArray(sData) ? sData : []);
+            setVideoLessons(Array.isArray(vData) ? vData : []);
         } catch (err) {
             console.error("Error fetching portal data:", err);
         }
@@ -328,7 +335,7 @@ const StudentPortal = () => {
                                 {/* Header Section */}
                                 <div style={styles.resultHeader}>
                                     {config.images?.logo && (
-                                        <img src={config.images.logo} alt="Logo" style={styles.resultLogo} />
+                                        <img src={getImageUrl(config.images.logo)} alt="Logo" style={styles.resultLogo} />
                                     )}
                                     <div style={styles.schoolInfo}>
                                         <h2 style={styles.schoolName}>{config.fullName || config.name}</h2>

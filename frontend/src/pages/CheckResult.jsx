@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useConfig } from '../context/ConfigContext';
-import { API_BASE_URL } from '../config';
+import { API_BASE_URL, getImageUrl } from '../config';
 
 const CheckResult = () => {
     const [regNumber, setRegNumber] = useState('');
@@ -87,7 +87,7 @@ const CheckResult = () => {
                 <div id="printable-result" style={styles.resultSheet}>
                     <div style={styles.resultHeader}>
                         {config.images?.logo && (
-                            <img src={config.images.logo} alt="Logo" style={styles.resultLogo} />
+                            <img src={getImageUrl(config.images.logo)} alt="Logo" style={styles.resultLogo} />
                         )}
                         <div style={styles.schoolInfo}>
                             <h2 style={styles.schoolName}>{config.fullName || config.name}</h2>
