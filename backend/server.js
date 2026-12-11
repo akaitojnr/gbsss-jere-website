@@ -362,45 +362,90 @@ const calculateClassRankings = async (className, term, session) => {
             }
             const totalScore = resultsToSum.reduce((sum, res) => sum + (res.score || 0), 0);
             const averageScore = resultsToSum.length > 0 ? (totalScore / resultsToSum.length) : 0;
-            return { id: student._id, student, totalScore, averageScore, name: student.name };
+            return {
+                id: student._id,
+                student,
+                totalScore,
+                averageScore,
+                subjectCount: resultsToSum.length,
+                name: student.name
+            };
         });
 
-        // Sort by average score descending
-        studentScores.sort((a, b) => b.averageScore - a.averageScore);
+        const rankedStudents = studentScores
+            .filter(s => s.subjectCount > 0)
+            .sort((a, b) => b.averageScore - a.averageScore);
 
-        // Assign positions
+        const suffix = (rank) => {
+            const j = rank % 10, k = rank % 100;
+            if (j === 1 && k !== 11) return "st";
+            if (j === 2 && k !== 12) return "nd";
+            if (j === 3 && k !== 13) return "rd";
+            return "th";
+        };
+
+        const bulkOps = [];
         let currentRank = 1;
-        for (let i = 0; i < studentScores.length; i++) {
-            if (i > 0 && studentScores[i].averageScore < studentScores[i - 1].averageScore) {
+        for (let i = 0; i < rankedStudents.length; i++) {
+            if (i > 0 && rankedStudents[i].averageScore < rankedStudents[i - 1].averageScore) {
                 currentRank = i + 1;
             }
-
-            const suffix = (rank) => {
-                const j = rank % 10, k = rank % 100;
-                if (j == 1 && k != 11) return "st";
-                if (j == 2 && k != 12) return "nd";
-                if (j == 3 && k != 13) return "rd";
-                return "th";
-            };
-
             const positionString = `${currentRank}${suffix(currentRank)}`;
-            
+
             if (term && session) {
-                // Update specific termly result entry
-                await Student.updateOne(
-                    { _id: studentScores[i].id, "termlyResults.term": term, "termlyResults.session": session },
-                    { $set: { "termlyResults.$.position": positionString } }
-                );
+                bulkOps.push({
+                    updateOne: {
+                        filter: {
+                            _id: rankedStudents[i].id,
+                            termlyResults: { $elemMatch: { term, session } }
+                        },
+                        update: { $set: { "termlyResults.$.position": positionString } }
+                    }
+                });
             } else {
-                // Legacy update
-                await Student.updateOne(
-                    { _id: studentScores[i].id },
-                    { $set: { position: positionString } }
-                );
+                bulkOps.push({
+                    updateOne: {
+                        filter: { _id: rankedStudents[i].id },
+                        update: { $set: { position: positionString } }
+                    }
+                });
             }
-            
-            summary.updates.push({ name: studentScores[i].name, position: positionString, score: studentScores[i].totalScore, average: studentScores[i].averageScore.toFixed(2) });
+
+            summary.updates.push({
+                name: rankedStudents[i].name,
+                position: positionString,
+                score: rankedStudents[i].totalScore,
+                average: rankedStudents[i].averageScore.toFixed(2)
+            });
         }
+
+        // Keep students without scores in this term/session as N/A
+        for (const item of studentScores) {
+            if (item.subjectCount > 0) continue;
+            if (term && session) {
+                bulkOps.push({
+                    updateOne: {
+                        filter: {
+                            _id: item.id,
+                            termlyResults: { $elemMatch: { term, session } }
+                        },
+                        update: { $set: { "termlyResults.$.position": "N/A" } }
+                    }
+                });
+            } else {
+                bulkOps.push({
+                    updateOne: {
+                        filter: { _id: item.id },
+                        update: { $set: { position: "N/A" } }
+                    }
+                });
+            }
+        }
+
+        if (bulkOps.length > 0) {
+            await Student.bulkWrite(bulkOps);
+        }
+
         console.log(`Rankings updated for ${className} ${term || ''} ${session || ''}`);
         return { ...summary, success: true };
     } catch (error) {
@@ -504,6 +549,72 @@ app.post('/api/students/calculate-rankings/:class', async (req, res) => {
         res.json({ success: true, message: `Rankings updated for ${className} ${term || ''} ${session || ''}`, summary });
     } catch (err) {
         res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// Recalculate rankings across all classes for a given term & session
+app.post('/api/students/calculate-all-rankings', async (req, res) => {
+    const term = req.body?.term || req.query?.term;
+    const session = req.body?.session || req.query?.session;
+    try {
+        const classes = await Student.distinct('class');
+        const summaries = [];
+        for (const className of classes) {
+            const summary = await calculateClassRankings(className, term, session);
+            summaries.push({ class: className, rankedCount: summary.updates?.length || 0, success: summary.success });
+        }
+        res.json({
+            success: true,
+            message: `Recalculated rankings for ${classes.length} classes (${term || 'Legacy'} ${session || ''})`,
+            summaries
+        });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// Restore historical termly positions from a saved SessionBackup
+app.post('/api/session-backups/:id/restore-positions', async (req, res) => {
+    const targetSession = req.body?.session;
+    const targetTerm = req.body?.term;
+    try {
+        const backup = await SessionBackup.findById(req.params.id).lean();
+        if (!backup) return res.status(404).json({ success: false, message: 'Backup not found' });
+
+        const sessionToRestore = targetSession || backup.session;
+        const bulkOps = [];
+
+        for (const s of (backup.sessionResults || [])) {
+            for (const tr of (s.termlyResults || [])) {
+                if (tr.session !== sessionToRestore) continue;
+                if (targetTerm && tr.term !== targetTerm) continue;
+                bulkOps.push({
+                    updateOne: {
+                        filter: {
+                            regNumber: s.regNumber,
+                            termlyResults: { $elemMatch: { session: tr.session, term: tr.term } }
+                        },
+                        update: { $set: { "termlyResults.$.position": tr.position || 'N/A' } }
+                    }
+                });
+            }
+        }
+
+        let modifiedCount = 0;
+        if (bulkOps.length > 0) {
+            const result = await Student.bulkWrite(bulkOps);
+            modifiedCount = result.modifiedCount || 0;
+        }
+
+        res.json({
+            success: true,
+            message: `Restored ${bulkOps.length} termly position records (${modifiedCount} updated) for ${sessionToRestore}.`,
+            matchedOps: bulkOps.length,
+            modifiedCount
+        });
+    } catch (err) {
+        console.error('Restore positions error:', err);
+        res.status(500).json({ success: false, message: 'Restore failed: ' + err.message });
     }
 });
 
